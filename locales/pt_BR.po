@@ -178,6 +178,9 @@ msgstr "Contagens baseadas nos cartões exibidos: SLA e responsável usam os car
 msgid "Critical today"
 msgstr "Críticos hoje"
 
+msgid "Default order"
+msgstr "Ordem padrão"
+
 msgid "Date Open (Newest first)"
 msgstr "Data de abertura (mais recente primeiro)"
 

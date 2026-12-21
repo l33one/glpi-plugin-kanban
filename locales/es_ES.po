@@ -178,6 +178,9 @@ msgstr "Recuentos basados en las tarjetas mostradas: las cifras de ANS y de asig
 msgid "Critical today"
 msgstr "Críticas hoy"
 
+msgid "Default order"
+msgstr "Orden predeterminado"
+
 msgid "Date Open (Newest first)"
 msgstr "Fecha de apertura (más reciente primero)"
 

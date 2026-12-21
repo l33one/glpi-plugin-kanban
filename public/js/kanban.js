@@ -340,7 +340,7 @@ function renderBoardColumns() {
           // Update the button to show current sort + active styling
           const btn = document.getElementById('sort-btn-' + statusId);
           if (btn) {
-             btn.classList.add('is-sorted');
+             btn.classList.toggle('is-sorted', value !== 'default');
              btn.setAttribute('aria-expanded', 'false');
              btn.innerHTML = '<i class="ti ti-arrows-up-down"></i><span class="visually-hidden">' + item.textContent.trim() + '</span>';
              btn.title = item.textContent.trim();
@@ -1280,49 +1280,15 @@ function loadTickets() {
     }
 
 /**
-     * Sort tickets based on a sort value string (e.g., "date_DESC", "priority_ASC")
+     * Sort tickets based on a sort value string (e.g., "date_DESC",
+     * "priority_ASC", "default"). The comparison itself lives in
+     * KanbanUtils so the direction of every option is unit-tested.
      */
     function sortTicketsByValue(tickets, sortValue) {
-       const [sortBy, sortOrder] = sortValue.split('_');
-       const sorted = [...tickets];
-
-        sorted.sort((a, b) => {
-           let cmp = 0;
-           switch (sortBy) {
-              case 'priority':
-                 cmp = (b.priority || 0) - (a.priority || 0);
-                 break;
-              case 'status_duration':
-                 cmp = new Date(b.date_mod || 0) - new Date(a.date_mod || 0);
-                 break;
-              case 'sla':
-                 // Sort by SLA progress (percent elapsed); tickets without SLA
-                 // always sink to the bottom of the column.
-                 cmp = slaSortKey(b) - slaSortKey(a);
-                 break;
-              case 'date':
-              default:
-                 cmp = new Date(b.date || 0) - new Date(a.date || 0);
-                 break;
-           }
-           return sortOrder === 'ASC' ? cmp : -cmp;
-        });
-
-        return sorted;
-     }
+       return KanbanUtils.sortTicketsByValue(tickets, sortValue);
+    }
 
 /**
-     * Numeric sort key for SLA progress: percent elapsed, or Infinity when the
-     * ticket has no SLA (so it is ordered last in either direction).
-     */
-     function slaSortKey(ticket) {
-        if (ticket.sla_progress && ticket.sla_progress.status !== 'no_sla') {
-           return ticket.sla_progress.percent || 0;
-        }
-        return Infinity;
-     }
-
-    /**
      * Update the "gestão à vista" indicators bar with server-side metrics.
      */
     function updateMetrics(metrics) {
@@ -1336,7 +1302,7 @@ function loadTickets() {
           }
        };
        set('metric-total', metrics.total != null ? metrics.total : 0);
-       set('metric-sla', metrics.sla_percent != null ? metrics.sla_percent + '%' : '--');
+       set('metric-sla', metrics.sla_percent != null ? metrics.sla_percent + '%' : '—');
        set('metric-overdue', metrics.sla_overdue != null ? metrics.sla_overdue : 0,
           (metrics.sla_overdue || 0) > 0 ? 'text-danger' : null);
        set('metric-assigned', metrics.assigned_to_me != null ? metrics.assigned_to_me : 0);
@@ -1364,7 +1330,7 @@ function loadTickets() {
      * the currently visible board state.
      */
     function recalculateVisibleMetrics() {
-       let total = 0, withSla = 0, slaOnTime = 0, slaOverdue = 0;
+       let total = 0;
        let assignedToMe = 0, unassigned = 0;
        const userId = currentUser.id;
 
@@ -1372,15 +1338,6 @@ function loadTickets() {
           if (hiddenColumns.has(statusId)) continue;
           for (const ticket of tickets) {
              total++;
-             const sla = ticket.sla_progress || null;
-             if (sla && sla.status && sla.status !== 'no_sla') {
-                withSla++;
-                if (sla.status === 'overdue' || (sla.percent || 0) >= 100) {
-                   slaOverdue++;
-                } else {
-                   slaOnTime++;
-                }
-             }
              const techs = ticket.assigned_techs || [];
              if (userId > 0 && techs.length > 0) {
                 for (const tech of techs) {
@@ -1396,11 +1353,11 @@ function loadTickets() {
           }
        }
 
-       const slaPercent = withSla > 0 ? Math.round((slaOnTime / withSla) * 100) : 100;
+       const sla = KanbanUtils.summarizeSla(ticketsByStatus, hiddenColumns);
        updateMetrics({
           total: total,
-          sla_percent: slaPercent,
-          sla_overdue: slaOverdue,
+          sla_percent: sla.slaPercent,
+          sla_overdue: sla.slaOverdue,
           assigned_to_me: assignedToMe,
           unassigned: unassigned,
           partial: metricsPartial,
@@ -1522,7 +1479,8 @@ function createCardElement(ticket) {
        let slaBarHtml = '';
        if (!hiddenCardFields.has('sla') && ticket.sla_progress && ticket.sla_progress.status !== 'no_sla' && ticket.time_to_resolve) {
           const slaFrozen = !!ticket.sla_progress.frozen;
-          let timerHtml = `<span class="sla-countdown-timer fw-bold" data-deadline="${ticket.time_to_resolve}">--:--:--</span>`;
+          const initialCountdown = formatCountdown(parseGlpiDateTime(ticket.time_to_resolve) - Date.now());
+          let timerHtml = `<span class="sla-countdown-timer fw-bold" data-deadline="${ticket.time_to_resolve}">${initialCountdown}</span>`;
           if (slaFrozen) {
              // Solved/closed/pending tickets: the SLA clock is stopped. Render a
              // static countdown computed at the freeze reference so it never ticks.
@@ -1582,7 +1540,6 @@ function createCardElement(ticket) {
        const showCategory = !hiddenCardFields.has('category');
        const showDate = !hiddenCardFields.has('date_creation');
        const showDuration = !hiddenCardFields.has('duration');
-       const isPending = String(ticket.status) === '4';
 
        const topActions = [];
        if (showPriority) topActions.push(priorityBadge);
@@ -1596,11 +1553,12 @@ function createCardElement(ticket) {
              <i class="ti ti-tag"></i><span>${escapeHtml(ticket.category || lang.noCategory)}</span>
           </div>`);
        }
-       if (isPending && showDuration) {
-          // Pending tickets: the SLA clock is paused, but the open duration
-          // keeps running, so a live elapsed-time counter is shown.
+       if (showDuration) {
+          // Open duration is a card field like any other: when it is enabled
+          // it shows on every card, not only on pending ones.
+          const initialDuration = formatElapsed(Date.now() - parseGlpiDateTime(ticket.date_creation));
           metaItems.push(`<div class="card-meta-item text-truncate" title="${escapeHtml(lang.ticketDuration)}">
-             <i class="ti ti-hourglass"></i><span class="kanban-duration-timer" data-created="${ticket.date_creation}">--:--:--</span>
+             <i class="ti ti-hourglass"></i><span class="kanban-duration-timer" data-created="${ticket.date_creation}">${initialDuration}</span>
           </div>`);
        }
        if (showDate) {
