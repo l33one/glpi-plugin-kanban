@@ -200,6 +200,19 @@ class PluginKanbanApi {
       return ['wip' => $state, 'wip_limit' => $global_limit];
    }
 
+   /**
+    * A fresh CSRF token for the next POST.
+    *
+    * GLPI core consumes the single-use token before this code runs and
+    * answers a dead token with an HTML error page, so the browser cannot
+    * recover the chain from that response. This read action is the way
+    * back: GETs are not CSRF-checked, and the dispatcher above already
+    * requires a logged-in user with the board's read rights.
+    */
+   private function actionGetCsrfToken(): array {
+      return ['csrf_token' => Session::getNewCSRFToken()];
+   }
+
    // =======================================================================
    // Write actions
    // =======================================================================
@@ -467,6 +480,15 @@ class PluginKanbanApi {
    // =======================================================================
 
    private function respond(array $payload): void {
+      // GLPI core spent the single-use CSRF token on this POST, so every
+      // answer - success or validation error alike - must carry the next
+      // one, or the browser keeps posting with a dead token and core
+      // rejects each further write until the page is reloaded. Centralized
+      // here so no action can forget it.
+      if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+         $payload['csrf_token'] = Session::getNewCSRFToken();
+      }
+
       http_response_code(200);
       header('Content-Type: application/json; charset=UTF-8');
       header('Cache-Control: no-store');
