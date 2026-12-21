@@ -179,7 +179,7 @@ msgid "Critical today"
 msgstr "Critical today"
 
 msgid "Default order"
-msgstr ""
+msgstr "Default order"
 
 msgid "Date Open (Newest first)"
 msgstr "Date Open (Newest first)"
