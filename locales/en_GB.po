@@ -178,6 +178,9 @@ msgstr "Counts based on the cards shown: SLA and assignee figures cover the load
 msgid "Critical today"
 msgstr "Critical today"
 
+msgid "Default order"
+msgstr "Default order"
+
 msgid "Date Open (Newest first)"
 msgstr "Date Open (Newest first)"
 

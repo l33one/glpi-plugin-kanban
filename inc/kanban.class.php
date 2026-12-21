@@ -1497,6 +1497,7 @@ class PluginKanbanKanban extends CommonGLPI {
      */
    public static function getSortOptions(): array {
       return [
+         'default'               => __('Default order', 'kanban'),
          'date_DESC'             => __('Date Open (Newest first)', 'kanban'),
          'date_ASC'              => __('Date Open (Oldest first)', 'kanban'),
          'priority_DESC'         => __('Priority (High to Low)', 'kanban'),
@@ -1560,11 +1561,16 @@ class PluginKanbanKanban extends CommonGLPI {
       $unassigned = 0;
       $user_id = (int)Session::getLoginUserID();
 
-      foreach ($statuses as $tickets) {
+      foreach ($statuses as $status_id => $tickets) {
          foreach ($tickets as $ticket) {
             $cards++;
+            // Solved/closed tickets are out of the SLA indicators: their
+            // clock stopped at resolution, so counting them as overdue (or
+            // on time) only distorts the board figures.
+            $ticket_status = (int)($ticket['status'] ?? $status_id);
+            $is_archive = in_array($ticket_status, [Ticket::SOLVED, Ticket::CLOSED], true);
             $sla = $ticket['sla_progress'] ?? null;
-            if (!empty($sla) && ($sla['status'] ?? 'no_sla') !== 'no_sla') {
+            if (!$is_archive && !empty($sla) && ($sla['status'] ?? 'no_sla') !== 'no_sla') {
                $with_sla++;
                if (($sla['status'] ?? '') === 'overdue' || ($sla['percent'] ?? 0) >= 100) {
                   $sla_overdue++;
@@ -1589,7 +1595,9 @@ class PluginKanbanKanban extends CommonGLPI {
          }
       }
 
-      $sla_percent = $with_sla > 0 ? (int)round(($sla_on_time / $with_sla) * 100) : 100;
+      // Null (not 100) when nothing visible carries an SLA, so the UI can
+      // show "—" instead of a misleading perfect score.
+      $sla_percent = $with_sla > 0 ? (int)round(($sla_on_time / $with_sla) * 100) : null;
 
       // When the columns were truncated, the totals are the honest figure and
       // the card-based ones cover only what is on screen. Say so instead of

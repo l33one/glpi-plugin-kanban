@@ -1479,6 +1479,35 @@ class PluginKanbanKanbanTest extends TestCase
         $this->assertFalse($without_totals['partial']);
     }
 
+    // Regression for #22: solved/closed tickets counted as SLA overdue and
+    // an empty board reported a 100% Within SLA score.
+    public function testComputeMetricsExcludesSolvedAndClosedFromSla(): void
+    {
+        $statuses = [
+            Ticket::INCOMING => [
+                ['id' => 1, 'status' => Ticket::INCOMING, 'assigned_techs' => [], 'sla_progress' => ['status' => 'active', 'percent' => 50]],
+            ],
+            Ticket::SOLVED => [
+                ['id' => 2, 'status' => Ticket::SOLVED, 'assigned_techs' => [], 'sla_progress' => ['status' => 'overdue', 'percent' => 100]],
+            ],
+            Ticket::CLOSED => [
+                ['id' => 3, 'status' => Ticket::CLOSED, 'assigned_techs' => [], 'sla_progress' => ['status' => 'overdue', 'percent' => 100]],
+            ],
+        ];
+
+        $metrics = PluginKanbanKanban::computeMetrics($statuses);
+        $this->assertSame(1, $metrics['with_sla']);
+        $this->assertSame(0, $metrics['sla_overdue']);
+        $this->assertSame(100, $metrics['sla_percent']);
+    }
+
+    public function testComputeMetricsSlaPercentIsNullWithoutSla(): void
+    {
+        $metrics = PluginKanbanKanban::computeMetrics([]);
+        $this->assertNull($metrics['sla_percent'], 'No SLA to measure must not read as a perfect score');
+        $this->assertSame(0, $metrics['sla_overdue']);
+    }
+
     public function testCalculateAgingDaysUsesWholeDaysAndIgnoresFutureDates(): void
     {
         $now = strtotime('2026-11-07 12:00:00');

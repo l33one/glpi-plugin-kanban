@@ -1150,6 +1150,13 @@ a:focus-visible,
    flex-shrink: 0;
 }
 
+/* The semantic color classes on metric icons must win over the muted
+   default above, otherwise e.g. the SLA-overdue icon renders invisible. */
+#kanban-metrics .kanban-metric-icon.text-success { color: var(--tblr-success, #198754) !important; }
+#kanban-metrics .kanban-metric-icon.text-danger  { color: var(--tblr-danger, #dc3545) !important; }
+#kanban-metrics .kanban-metric-icon.text-info    { color: var(--tblr-info, #0dcaf0) !important; }
+#kanban-metrics .kanban-metric-icon.text-warning { color: var(--tblr-warning, #ffc107) !important; }
+
 #kanban-metrics .kanban-metric-value {
    font-size: 1.25rem;
    font-weight: 700;

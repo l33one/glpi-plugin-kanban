@@ -178,6 +178,9 @@ msgstr "Comptages basés sur les cartes affichées : les chiffres SLA et d'assig
 msgid "Critical today"
 msgstr "Critiques aujourd'hui"
 
+msgid "Default order"
+msgstr "Ordre par défaut"
+
 msgid "Date Open (Newest first)"
 msgstr "Date d'ouverture (plus récent en premier)"
 
