@@ -91,6 +91,25 @@ let transitionAction = null; // { ticketId, toStatus }
 const glpiRoot = window.KANBAN_GLPI_ROOT || '';
 const apiUrl = glpiRoot + '/plugins/kanban/front/api.php';
 
+// Every write goes through this poster: it serializes POSTs around GLPI's
+// single-use CSRF token, rotates the cached token from each answer and, when
+// core rejects a dead token with an HTML error page, fetches a fresh token
+// and retries once. See createApiPoster in kanban.utils.js.
+const postApi = window.KanbanUtils.createApiPoster({
+   fetchFn: (url, options) => fetch(url, options),
+   apiUrl: apiUrl,
+   getToken: getCsrfToken,
+   setToken: token => { _csrfToken = token; },
+   refreshToken: async () => {
+      const response = await fetch(apiUrl + '?action=get_csrf_token&_t=' + Date.now());
+      const data = window.KanbanUtils.parseApiResponse(await response.text());
+      if (!data || !data.csrf_token) {
+         throw new Error('Could not renew the security token. Reload the page and try again.');
+      }
+      _csrfToken = data.csrf_token;
+   },
+});
+
 const priorityColors = {
    1: '#ced4da',
    2: '#adc5e3',
@@ -687,14 +706,9 @@ const checkbox = document.createElement('input');
         const body = new URLSearchParams();
         body.append('action', 'assign_to_me');
         body.append('ticket_id', ticketId);
-       if (getCsrfToken()) body.append('_glpi_csrf_token', getCsrfToken());
 
-        fetch(apiUrl, { method: 'POST', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
-           .then(r => r.json())
-           .then(res => {
-              if (res && res.csrf_token) {
-                 _csrfToken = res.csrf_token;
-              }
+       postApi(body)
+          .then(res => {
              const result = res && res.result ? res.result : res;
              if (result && result.success) {
                 showToast(lang.assigned + ' #' + ticketId, 'success');
@@ -703,7 +717,7 @@ const checkbox = document.createElement('input');
                 showToast((result && result.error) || 'Error', 'danger');
              }
           })
-          .catch(() => showToast('Error assigning ticket', 'danger'));
+          .catch(err => showToast(err.message || 'Error assigning ticket', 'danger'));
     }
 
     /**
@@ -752,14 +766,9 @@ const checkbox = document.createElement('input');
         body.append('action', 'change_priority');
         body.append('ticket_id', ticketId);
         body.append('priority', priority);
-       if (getCsrfToken()) body.append('_glpi_csrf_token', getCsrfToken());
 
-        fetch(apiUrl, { method: 'POST', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
-           .then(r => r.json())
-           .then(res => {
-              if (res && res.csrf_token) {
-                 _csrfToken = res.csrf_token;
-              }
+       postApi(body)
+          .then(res => {
              const result = res && res.result ? res.result : res;
              if (result && result.success) {
                 showToast(lang.saved, 'success');
@@ -769,7 +778,7 @@ const checkbox = document.createElement('input');
                 showToast((result && result.error) || 'Error', 'danger');
              }
           })
-          .catch(() => showToast('Error updating priority', 'danger'));
+          .catch(err => showToast(err.message || 'Error updating priority', 'danger'));
     }
 
     /**
@@ -889,15 +898,10 @@ const checkbox = document.createElement('input');
              body.append(key, value);
           }
        });
-       if (getCsrfToken()) body.append('_glpi_csrf_token', getCsrfToken());
 
        showLoading();
-       fetch(apiUrl, { method: 'POST', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
-          .then(r => r.json())
+       postApi(body)
           .then(res => {
-             if (res && res.csrf_token) {
-                _csrfToken = res.csrf_token;
-             }
              hideLoading();
              if (!res || res.success !== true || !res.result) {
                 showToast((res && res.error) || 'Error', 'danger');
@@ -931,9 +935,9 @@ const checkbox = document.createElement('input');
              resetBatchControls();
              loadTickets();
           })
-          .catch(() => {
+          .catch(err => {
              hideLoading();
-             showToast('Error', 'danger');
+             showToast(err.message || 'Error', 'danger');
           });
     }
 
@@ -1012,7 +1016,9 @@ function loadTickets() {
        params.append('limit', cardsPerColumn);
 
        for (const [key, value] of formData.entries()) {
-           if (value !== '' && value !== null && value !== undefined) {
+           // The hidden CSRF field rides along in FormData; keep the token
+           // out of GET URLs (logs, history) - it is single-use for POSTs.
+           if (key !== '_glpi_csrf_token' && value !== '' && value !== null && value !== undefined) {
               params.append(key, value);
            }
         }
@@ -1199,7 +1205,7 @@ function loadTickets() {
        params.append('_t', Date.now());
 
        for (const [key, value] of formData.entries()) {
-          if (value !== '' && value !== null && value !== undefined) {
+          if (key !== '_glpi_csrf_token' && value !== '' && value !== null && value !== undefined) {
              params.append(key, value);
           }
        }
@@ -2040,14 +2046,9 @@ onclick="event.stopPropagation()" title="${escapeHtml(lang.open)} #${ticket.id}"
          if (extra.solution_type_id) body.append('solution_type_id', extra.solution_type_id);
          if (extra.solution_template_id) body.append('solution_template_id', extra.solution_template_id);
       }
-      if (getCsrfToken()) body.append('_glpi_csrf_token', getCsrfToken());
 
-      fetch(apiUrl, { method: 'POST', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
-         .then(r => r.json())
-         .then(res => {
-            if (res && res.csrf_token) {
-               _csrfToken = res.csrf_token;
-            }
+       postApi(body)
+          .then(res => {
             const result = res && res.result ? res.result : res;
             if (result && result.success) {
                const moved = !result.status_unchanged;
@@ -2067,7 +2068,7 @@ onclick="event.stopPropagation()" title="${escapeHtml(lang.open)} #${ticket.id}"
                showToast((result && result.error) || 'Error', 'danger');
             }
          })
-         .catch(() => showToast('Error updating status', 'danger'));
+         .catch(err => showToast(err.message || 'Error updating status', 'danger'));
     }
 
     /**
@@ -2082,14 +2083,9 @@ onclick="event.stopPropagation()" title="${escapeHtml(lang.open)} #${ticket.id}"
       body.append('action', 'undo_ticket_status');
       body.append('ticket_id', ticketId);
       body.append('from_status', fromStatus);
-      if (getCsrfToken()) body.append('_glpi_csrf_token', getCsrfToken());
 
-      fetch(apiUrl, { method: 'POST', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
-         .then(r => r.json())
-         .then(res => {
-            if (res && res.csrf_token) {
-               _csrfToken = res.csrf_token;
-            }
+       postApi(body)
+          .then(res => {
             const result = res && res.result ? res.result : res;
             if (result && result.success) {
                showToast(lang.moveUndone || 'The ticket was moved back', 'success');
@@ -2099,7 +2095,7 @@ onclick="event.stopPropagation()" title="${escapeHtml(lang.open)} #${ticket.id}"
                showToast((result && result.error) || 'Error', 'danger');
             }
          })
-         .catch(() => showToast('Error undoing the move', 'danger'));
+         .catch(err => showToast(err.message || 'Error undoing the move', 'danger'));
     }
 
    // =============================================
@@ -2701,12 +2697,9 @@ function applyNativeTheme() {
          if (value === null || value === undefined) continue;
          body.append(key, value);
       }
-      if (getCsrfToken()) body.append('_glpi_csrf_token', getCsrfToken());
 
-      return fetch(apiUrl, { method: 'POST', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
-         .then(r => r.json())
+      return postApi(body)
          .then(res => {
-            if (res && res.csrf_token) _csrfToken = res.csrf_token;
             return res && res.result ? res.result : res;
          });
    }
@@ -2794,7 +2787,7 @@ function applyNativeTheme() {
             }
          } catch (err) {
             if (msgEl) {
-               msgEl.textContent = 'Error';
+               msgEl.textContent = err.message || 'Error';
                msgEl.classList.remove('d-none');
             }
          } finally {
@@ -2829,7 +2822,7 @@ function applyNativeTheme() {
                showToast((result && result.error) || 'Error', 'danger');
             }
          })
-         .catch(() => showToast('Error deleting the view', 'danger'));
+         .catch(err => showToast(err.message || 'Error deleting the view', 'danger'));
    }
 
    /**
@@ -2849,7 +2842,7 @@ function applyNativeTheme() {
                showToast((result && result.error) || 'Error', 'danger');
             }
          })
-         .catch(() => showToast('Error setting the default view', 'danger'));
+         .catch(err => showToast(err.message || 'Error setting the default view', 'danger'));
    }
 
    function clearDefaultView() {
@@ -2863,7 +2856,7 @@ function applyNativeTheme() {
                showToast((result && result.error) || 'Error', 'danger');
             }
          })
-         .catch(() => showToast('Error clearing the default view', 'danger'));
+         .catch(err => showToast(err.message || 'Error clearing the default view', 'danger'));
    }
 
 document.addEventListener('DOMContentLoaded', function () {
